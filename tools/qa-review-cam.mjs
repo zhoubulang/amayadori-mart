@@ -1,0 +1,23 @@
+// Ad-hoc QA camera: node tools/qa-review-cam.mjs --snap qa/review-build-r3.html --pos x,y,z --target x,y,z --out qa/x.png [--pose T] [--size 1600x1000]
+import { chromium } from 'playwright-core';
+import { pathToFileURL } from 'node:url';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+const root = path.resolve(import.meta.dirname, '..');
+const args = process.argv.slice(2); const arg = (n, d) => { const i = args.indexOf('--' + n); return i >= 0 && i + 1 < args.length ? args[i + 1] : d; };
+const edge = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe'].find((p) => existsSync(p));
+const browser = await chromium.launch({ executablePath: edge, headless: true, args: ['--ignore-gpu-blocklist', '--enable-gpu', '--disable-gpu-sandbox', '--enable-gpu-rasterization', '--hide-scrollbars', '--force-color-profile=srgb'] });
+const [w, h] = arg('size', '1600x1000').split('x').map(Number);
+const ctx = await browser.newContext({ viewport: { width: w, height: h } });
+const page = await ctx.newPage(); page.setDefaultTimeout(120000);
+const errs = []; page.on('pageerror', (e) => errs.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
+await page.goto(pathToFileURL(path.resolve(root, arg('snap', 'qa/review-build-r3.html'))).href, { waitUntil: 'load' });
+await page.waitForFunction(() => window.__app && window.__app.ready === true, null, { timeout: 120000 });
+await page.waitForTimeout(1200);
+const pos = arg('pos', '0,10,30').split(',').map(Number); const target = arg('target', '0,2,0').split(',').map(Number); const pose = arg('pose', '');
+await page.evaluate(({ pos, target, pose }) => { const a = window.__app; a.pause(); if (pose !== '') { for (const p of [a.base, a.store, a.interior, a.street, a.lot, a.fx]) if (p && typeof p.update === 'function') p.update(parseFloat(pose), 0.016); } a.controls.update = () => {}; a.camera.position.set(pos[0], pos[1], pos[2]); a.controls.target.set(target[0], target[1], target[2]); a.camera.lookAt(target[0], target[1], target[2]); }, { pos, target, pose });
+await page.waitForTimeout(1700);
+const out = path.resolve(root, arg('out', 'qa/review-cam.png'));
+await page.screenshot({ path: out, type: 'png', timeout: 120000 });
+console.log('SHOT', out, 'errs', errs.length);
+await ctx.close(); await browser.close();
